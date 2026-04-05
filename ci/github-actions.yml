@@ -1,0 +1,103 @@
+name: Security Gate — Release Pipeline
+on:
+  push:
+    branches: [main, release/*]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write  # Required for SARIF upload
+
+jobs:
+  # ──────────────────────────────────────────────────────────────────────────
+  # Step 1: Build the application
+  # ──────────────────────────────────────────────────────────────────────────
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build Application
+        run: |
+          npm ci
+          npm run build
+          npm pack
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-artifact
+          path: "*.tgz"
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Step 2: Security Gate (Release Gatekeeper)
+  # ──────────────────────────────────────────────────────────────────────────
+  security-gate:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Build Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: build-artifact
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+
+      - name: Build Security Orchestrator
+        run: |
+          cd tools/go-sec-orch
+          go build -o ../../go-sec-orch .
+
+      - name: Run Security Scan
+        id: scan
+        run: |
+          ARTIFACT=$(ls *.tgz | head -1)
+          ./go-sec-orch scan \
+            --artifact "$ARTIFACT" \
+            --policy ./policy.yaml \
+            --format sarif \
+            --out security-report.sarif \
+            --audit audit-trail.json \
+            --verbose
+        continue-on-error: true
+
+      - name: Generate Markdown Report
+        if: always()
+        run: |
+          ARTIFACT=$(ls *.tgz | head -1)
+          ./go-sec-orch scan \
+            --artifact "$ARTIFACT" \
+            --policy ./policy.yaml \
+            --format md \
+            --out security-report.md || true
+          cat security-report.md >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload SARIF to GitHub Security
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: security-report.sarif
+
+      - name: Upload Audit Trail
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: audit-trail
+          path: audit-trail.json
+
+      - name: Enforce Gate Decision
+        if: steps.scan.outcome == 'failure'
+        run: |
+          echo "🔴 Security gate FAILED — release blocked."
+          exit 1

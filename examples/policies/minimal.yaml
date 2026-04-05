@@ -1,0 +1,23 @@
+metadata:
+  name: "minimal-test-policy"
+  version: "1.0.0"
+  author: "Benjamin Leimer"
+  description: "Minimal policy for development and testing"
+
+forbidden_patterns:
+  - "*.map"
+  - "*.ts"
+  - ".env"
+
+allowlist: []
+
+secret_rules:
+  - name: "AWS Access Key"
+    regex: "AKIA[0-9A-Z]{16}"
+  - name: "Private Key"
+    regex: "-----BEGIN [A-Z ]+ PRIVATE KEY-----"
+
+severities:
+  pattern_match: "WARN"
+  not_in_allowlist: "FAIL"
+  secret_found: "FAIL"

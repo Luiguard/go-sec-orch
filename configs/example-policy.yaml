@@ -1,0 +1,156 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# go-sec-orch — Enterprise Security Policy
+# ──────────────────────────────────────────────────────────────────────────────
+# This policy file defines the security rules evaluated against build artifacts.
+# Store this file in version control alongside your codebase.
+#
+# Schema version: 1.0
+# Compatible with: go-sec-orch >= 1.0.0
+
+metadata:
+  name: "enterprise-release-policy"
+  version: "1.0.0"
+  author: "Benjamin Leimer <security-eng@example.com>"
+  description: "Production release gatekeeper policy for CI/CD pipelines"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Forbidden Patterns
+# ──────────────────────────────────────────────────────────────────────────────
+# Files matching these glob patterns are flagged during scans.
+# Supports: * (single-level wildcard), ** (recursive wildcard)
+forbidden_patterns:
+  - "*.map"            # Source maps expose original source
+  - "*.ts"             # TypeScript sources should not ship
+  - "*.tsx"            # React TypeScript sources
+  - "*test*"           # Test files
+  - "*spec*"           # Spec files
+  - "*.log"            # Log files
+  - ".env"             # Environment files with secrets
+  - ".env.*"           # Environment variants
+  - "*.pem"            # Private keys
+  - "*.key"            # Key files
+  - "*.p12"            # PKCS12 certificates
+  - "*.pfx"            # PFX certificates
+  - ".git/**"          # Git history
+  - ".gitignore"       # Git config
+  - "node_modules/**"  # Dependencies (should be bundled)
+  - ".DS_Store"        # macOS metadata
+  - "Thumbs.db"        # Windows metadata
+  - "*.debug"          # Debug builds
+  - "*.dSYM"           # macOS debug symbols
+  - "*.bak"            # Backup files
+  - "*.tmp"            # Temporary files
+  - "*.swp"            # Vim swap files
+  - "docker-compose*"  # Docker Compose files
+  - "Dockerfile*"      # Dockerfiles
+  - "Makefile"         # Build scripts
+  - "*.md"             # Documentation (comment out if intended)
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Allowlist (Strict Mode)
+# ──────────────────────────────────────────────────────────────────────────────
+# When non-empty, ONLY files matching these patterns are allowed.
+# All other files generate a FAIL finding.
+# Leave empty [] to disable strict mode (use forbidden_patterns only).
+allowlist: []
+
+# Strict mode example:
+# allowlist:
+#   - "*.js"
+#   - "*.css"
+#   - "*.html"
+#   - "*.json"
+#   - "*.woff2"
+#   - "*.png"
+#   - "*.svg"
+#   - "*.ico"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Secret Detection Rules
+# ──────────────────────────────────────────────────────────────────────────────
+# Regex patterns applied to file contents to detect leaked credentials.
+secret_rules:
+  - name: "AWS Access Key ID"
+    regex: "AKIA[0-9A-Z]{16}"
+    description: "Amazon Web Services access key identifier"
+
+  - name: "AWS Secret Key Assignment"
+    regex: "(?i)aws_secret_access_key\\s*=\\s*[A-Za-z0-9/+=]{40}"
+    description: "AWS secret access key in config files"
+
+  - name: "Generic API Key"
+    regex: "(?i)(api[_-]?key|apikey)\\s*[:=]\\s*['\"]?[A-Za-z0-9_\\-]{20,}['\"]?"
+    description: "Generic API key pattern"
+
+  - name: "Generic Secret/Token"
+    regex: "(?i)(secret|token|password|passwd|pwd)\\s*[:=]\\s*['\"]?[A-Za-z0-9_\\-]{16,}['\"]?"
+    description: "Generic credential assignment pattern"
+
+  - name: "Private Key Header"
+    regex: "-----BEGIN [A-Z ]+ PRIVATE KEY-----"
+    description: "PEM-encoded private key"
+
+  - name: "GitHub Personal Access Token"
+    regex: "ghp_[A-Za-z0-9]{36}"
+    description: "GitHub PAT (classic)"
+
+  - name: "GitHub Fine-Grained Token"
+    regex: "github_pat_[A-Za-z0-9_]{82}"
+    description: "GitHub fine-grained PAT"
+
+  - name: "Slack Webhook URL"
+    regex: "https://hooks\\.slack\\.com/services/T[A-Z0-9]{8}/B[A-Z0-9]{8}/[A-Za-z0-9]{24}"
+    description: "Slack incoming webhook URL"
+
+  - name: "Google API Key"
+    regex: "AIza[0-9A-Za-z\\-_]{35}"
+    description: "Google Cloud API key"
+
+  - name: "JWT Token"
+    regex: "eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}"
+    description: "JSON Web Token"
+
+  - name: "Database Connection String"
+    regex: "(?i)(mongodb|postgres|mysql|redis)://[^\\s]{10,}"
+    description: "Database connection URI with credentials"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Maximum File Size
+# ──────────────────────────────────────────────────────────────────────────────
+# Maximum allowed file size in bytes (0 = unlimited).
+# This prevents accidentally shipping large binaries or data files.
+max_file_size_bytes: 10485760  # 10 MB
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Ignore Rules
+# ──────────────────────────────────────────────────────────────────────────────
+# Suppress known false positives or accepted risks.
+ignore_rules: []
+
+# Example:
+# ignore_rules:
+#   - pattern: "vendor/**"
+#     reason: "Third-party vendored code, security reviewed separately"
+#   - pattern: "*.test.snapshot"
+#     reason: "Test snapshots are acceptable in staging builds"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Severity Levels
+# ──────────────────────────────────────────────────────────────────────────────
+# Each rule category maps to: INFO, WARN, or FAIL
+# FAIL causes the gate to reject the release (exit code 2).
+# WARN produces warnings but allows the release (exit code 1).
+# INFO is informational only (exit code 0).
+severities:
+  pattern_match: "WARN"        # Forbidden pattern matches
+  not_in_allowlist: "FAIL"     # Files not in allowlist (strict mode)
+  secret_found: "FAIL"         # Potential secret detected
+  max_file_size: "WARN"        # File exceeds size limit
+  sast_finding: "WARN"         # External SAST tool findings
+
+# ──────────────────────────────────────────────────────────────────────────────
+# SAST Integration (Optional)
+# ──────────────────────────────────────────────────────────────────────────────
+# Enable external SAST tool integration (e.g. Semgrep).
+sast_enabled: false
+sast_config_path: ""

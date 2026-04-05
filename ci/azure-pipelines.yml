@@ -1,0 +1,86 @@
+trigger:
+  - main
+  - release/*
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+stages:
+  - stage: Build
+    displayName: 'Build Application'
+    jobs:
+      - job: BuildApp
+        displayName: 'Build & Package'
+        steps:
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '20.x'
+            displayName: 'Setup Node.js'
+
+          - script: |
+              npm ci
+              npm run build
+              npm pack
+            displayName: 'Build Application'
+
+          - task: PublishPipelineArtifact@1
+            inputs:
+              targetPath: '$(Build.SourcesDirectory)/*.tgz'
+              artifactName: 'build-artifact'
+            displayName: 'Publish Build Artifact'
+
+  - stage: SecurityGate
+    displayName: 'Security Gate'
+    dependsOn: Build
+    jobs:
+      - job: SecurityScan
+        displayName: 'Release Gatekeeper Scan'
+        steps:
+          - task: GoTool@0
+            inputs:
+              version: '1.25'
+            displayName: 'Setup Go'
+
+          - task: DownloadPipelineArtifact@2
+            inputs:
+              artifactName: 'build-artifact'
+              targetPath: '$(Pipeline.Workspace)/artifact'
+            displayName: 'Download Build Artifact'
+
+          - script: |
+              cd tools/go-sec-orch
+              go build -o $(Build.BinariesDirectory)/go-sec-orch .
+            displayName: 'Build Security Orchestrator'
+
+          - script: |
+              ARTIFACT=$(ls $(Pipeline.Workspace)/artifact/*.tgz | head -1)
+              $(Build.BinariesDirectory)/go-sec-orch scan \
+                --artifact "$ARTIFACT" \
+                --policy $(Build.SourcesDirectory)/policy.yaml \
+                --format sarif \
+                --out $(Build.ArtifactStagingDirectory)/security-report.sarif \
+                --audit $(Build.ArtifactStagingDirectory)/audit-trail.json \
+                --verbose
+            displayName: 'Run Security Scan'
+
+          - task: PublishPipelineArtifact@1
+            inputs:
+              targetPath: '$(Build.ArtifactStagingDirectory)'
+              artifactName: 'security-reports'
+            condition: always()
+            displayName: 'Publish Security Reports'
+
+  - stage: Deploy
+    displayName: 'Deploy to Production'
+    dependsOn: SecurityGate
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: DeployProd
+        displayName: 'Deploy'
+        environment: 'production'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - script: echo "Deploying to production..."
+                  displayName: 'Deploy'

@@ -1,0 +1,76 @@
+stages:
+  - build
+  - security-gate
+  - deploy
+
+variables:
+  ORCHESTRATOR_VERSION: "1.0.0"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Build
+# ──────────────────────────────────────────────────────────────────────────────
+build-app:
+  stage: build
+  image: node:20-alpine
+  script:
+    - npm ci
+    - npm run build
+    - npm pack
+  artifacts:
+    paths:
+      - "*.tgz"
+    expire_in: 1 hour
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Security Gate
+# ──────────────────────────────────────────────────────────────────────────────
+security-scan:
+  stage: security-gate
+  image: golang:1.25-alpine
+  needs:
+    - build-app
+  script:
+    # Build the orchestrator
+    - cd tools/go-sec-orch && go build -o /usr/local/bin/go-sec-orch . && cd ../..
+
+    # Find the artifact
+    - ARTIFACT=$(ls *.tgz | head -1)
+
+    # Run scan
+    - >
+      go-sec-orch scan
+      --artifact "$ARTIFACT"
+      --policy ./policy.yaml
+      --format json
+      --out security-report.json
+      --audit audit-trail.json
+      --verbose
+
+    # Also generate SARIF for GitLab SAST integration
+    - >
+      go-sec-orch scan
+      --artifact "$ARTIFACT"
+      --policy ./policy.yaml
+      --format sarif
+      --out gl-sast-report.sarif || true
+  artifacts:
+    paths:
+      - security-report.json
+      - audit-trail.json
+    reports:
+      sast: gl-sast-report.sarif
+    expire_in: 30 days
+  allow_failure: false
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Deploy (only if gate passes)
+# ──────────────────────────────────────────────────────────────────────────────
+deploy-production:
+  stage: deploy
+  needs:
+    - security-scan
+  script:
+    - echo "Deploying to production..."
+  only:
+    - main
+  when: manual

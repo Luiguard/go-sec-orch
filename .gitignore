@@ -1,0 +1,29 @@
+# Binaries
+go-sec-orch
+go-sec-orch.exe
+*.exe
+dist/
+
+# Test artifacts
+coverage.out
+coverage.html
+_demo_artifact/
+
+# Reports (generated)
+*.sarif
+audit_trail.json
+audit-trail.json
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temp
+*.tmp
+state_log.txt

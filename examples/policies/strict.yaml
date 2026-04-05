@@ -1,0 +1,47 @@
+# Strict allowlist policy — only explicitly listed file types may ship.
+metadata:
+  name: "strict-allowlist-policy"
+  version: "1.0.0"
+  author: "Benjamin Leimer"
+  description: "Strict allowlist-based policy for production web applications"
+
+forbidden_patterns:
+  - "*.map"
+  - "*.ts"
+  - "*.tsx"
+  - ".env"
+  - ".env.*"
+  - "*.pem"
+  - "*.key"
+
+allowlist:
+  - "*.js"
+  - "*.css"
+  - "*.html"
+  - "*.json"
+  - "*.woff2"
+  - "*.woff"
+  - "*.ttf"
+  - "*.png"
+  - "*.jpg"
+  - "*.jpeg"
+  - "*.gif"
+  - "*.svg"
+  - "*.ico"
+  - "*.webp"
+
+secret_rules:
+  - name: "AWS Access Key ID"
+    regex: "AKIA[0-9A-Z]{16}"
+  - name: "Private Key Header"
+    regex: "-----BEGIN [A-Z ]+ PRIVATE KEY-----"
+  - name: "Generic Secret"
+    regex: "(?i)(secret|password|token)\\s*[:=]\\s*['\"]?[A-Za-z0-9_\\-]{16,}['\"]?"
+
+max_file_size_bytes: 5242880  # 5 MB
+
+severities:
+  pattern_match: "FAIL"
+  not_in_allowlist: "FAIL"
+  secret_found: "FAIL"
+  max_file_size: "FAIL"
